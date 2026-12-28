@@ -1,92 +1,42 @@
-# Student Management System - SQL Server Project
+# Student Management System (SQL Server)
 
-## Overview
+A T-SQL database for departments, faculty, courses, students, enrolments and grades.
 
-The **Student Management System** is a SQL Server-based database project designed to manage students, faculties, courses, departments, enrollments, and grades efficiently. This project demonstrates various SQL operations including table creation, data insertion, constraints application, renaming objects, and more, providing a comprehensive example of database management.
+## What it does
 
-## Table of Contents
+- **Enrolment rules** in one transaction: seat limit per course, 18 credit hours per term, no duplicates
+- **Marks to letter grades** through a grade scale table, and credit weighted GPA
+- **Reports:** transcript, course summary (average, failures, seats) and department toppers
+- Constraints and clear error numbers for every refused operation
+- A test script and CI that runs everything on SQL Server 2022
 
-- [Project Description](#project-description)
-- [Database Schema](#database-schema)
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Example Data](#example-data)
-- [Contributing](#contributing)
-- [License](#license)
+```mermaid
+erDiagram
+  Departments ||--o{ Faculty : employs
+  Departments ||--o{ Courses : offers
+  Faculty |o--o{ Courses : teaches
+  Students ||--o{ Enrollments : has
+  Courses ||--o{ Enrollments : in
+```
 
-## Project Description
+## Files
 
-This project simulates a Student Management System with the following key entities:
-- **Departments**: Represents different academic departments.
-- **Faculties**: Contains information about the faculty members.
-- **Courses**: Stores the courses offered by departments.
-- **Students**: Maintains the students' personal and academic information.
-- **Enrollments**: Tracks which students are enrolled in which courses.
-- **Grades**: Records the grades assigned to students for their enrolled courses.
+| File | Contents |
+| --- | --- |
+| `sql/01_schema.sql` | Tables, constraints, index, grade scale |
+| `sql/02_views.sql` | Results, GPA and course summary views |
+| `sql/03_procedures.sql` | `usp_EnrollStudent`, `usp_AssignMarks`, `usp_Transcript`, `usp_DepartmentToppers` |
+| `sql/04_seed.sql` | Invented sample data |
+| `sql/05_reports.sql` | Sample reports |
+| `tests/test.sql` | Checks on grades, GPA and every refusal |
 
-The project demonstrates various SQL functionalities including:
-- Creating and managing tables.
-- Applying constraints and indexes.
-- Inserting and manipulating data.
-- Implementing views for data aggregation.
-- Performing CRUD operations with real-time feedback.
+## Run
 
-## Database Schema
+With `sqlcmd` available (set `SQLCMDSERVER`, `SQLCMDUSER`, `SQLCMDPASSWORD` if not using Windows authentication):
 
-The database schema consists of the following tables:
+```sh
+sh run.sh
+```
 
-- **Departments**: Stores department information.
-  - `Department_ID`: Primary key.
-  - `Department_Name`: Name of the department (Unique).
-
-- **Faculties**: Stores faculty member information.
-  - `Faculty_ID`: Primary key.
-  - `Name`: Faculty member's name.
-  - `Email`: Faculty member's email (Unique).
-  - `Phone`: Faculty member's phone number.
-  - `Department_ID`: Foreign key referencing the `Departments` table.
-
-- **Courses**: Stores course information.
-  - `Course_ID`: Primary key.
-  - `Course_Name`: Name of the course.
-  - `Credits`: Number of credits for the course.
-  - `Department_ID`: Foreign key referencing the `Departments` table.
-
-- **Students**: Stores student information.
-  - `Student_ID`: Primary key.
-  - `Name`: Student's name.
-  - `Email`: Student's email (Unique).
-  - `Phone`: Student's phone number.
-  - `Address`: Student's address.
-  - `Age`: Student's age (with a constraint that age must be 18 or older).
-
-- **Enrollments**: Tracks student enrollments in courses.
-  - `Enrollment_ID`: Primary key.
-  - `Student_ID`: Foreign key referencing the `Students` table.
-  - `Course_ID`: Foreign key referencing the `Courses` table.
-  - `Enrollment_Date`: Date of enrollment (default to current date).
-
-- **Grades**: Stores the grades students receive for courses.
-  - `Grade_ID`: Primary key.
-  - `Student_ID`: Foreign key referencing the `Students` table.
-  - `Course_ID`: Foreign key referencing the `Courses` table.
-  - `Grade`: Grade received.
-  - `Assigned_Date`: Date the grade was assigned (default to current date).
-
-## Features
-
-- **Comprehensive Schema**: Represents a complete student management system.
-- **Data Integrity**: Implements constraints and foreign keys to ensure data consistency.
-- **Real-Time Feedback**: Includes `PRINT` and `SELECT` statements to show progress and output after every major step.
-- **Advanced SQL Techniques**: Demonstrates table renaming, view creation, and index management.
-- **Sample Data**: Pre-populated with example departments, faculties, students, courses, enrollments, and grades.
-
-## Installation
-
-1. **Clone the Repository**: 
-   ```bash
-   git clone https://github.com/yourusername/student-management-system.git
-
-   
-![Screenshot 2024-08-09 152555](https://github.com/user-attachments/assets/01230937-18f5-436e-9e9c-c2785b3c1c06)
+It creates a new database and stops if one with that name already exists (set `DB=OtherName`).
+In SQL Server Management Studio, create a database and run the `sql` files in number order.

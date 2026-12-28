@@ -1,0 +1,29 @@
+name: SQL tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      SQLCMDSERVER: localhost
+      SQLCMDUSER: sa
+      # Throwaway password for a database that only exists during this job.
+      SQLCMDPASSWORD: Ci-only-Passw0rd
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci-only-Passw0rd
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      # sqlcmd ships inside the SQL Server image, so everything runs in the service container.
+      - name: Build, report and test
+        env:
+          DB_CONTAINER: ${{ job.services.mssql.id }}
+        run: |
+          in_db() { docker exec -e SQLCMDSERVER -e SQLCMDUSER -e SQLCMDPASSWORD -e PATH=/opt/mssql-tools18/bin:/usr/bin:/bin "$DB_CONTAINER" "$@"; }
+          for i in $(seq 1 60); do in_db sqlcmd -C -Q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+          docker cp . "$DB_CONTAINER":/tmp/project
+          in_db sh /tmp/project/run.sh
