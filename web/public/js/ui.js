@@ -5,7 +5,8 @@ export function h(tag, props, ...children) {
     if (v === undefined || v === null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
-    else if (k === 'style') Object.assign(el.style, v);
+    // Custom properties such as --hours can only be set by name.
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) p.startsWith('--') ? el.style.setProperty(p, x) : el.style[p] = x;
     else if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v);
   }
@@ -108,3 +109,24 @@ export function count(value, decimals = 0) {
   requestAnimationFrame(step);
   return el;
 }
+
+export const head = (title, note, ...actions) => h('div', { class: 'page-head' },
+  h('div', null, h('h1', null, title), note && h('p', null, note)), h('div', { class: 'actions' }, actions));
+export const button = (label, onclick, kind = '') => h('button', { class: `btn ${kind}`, type: 'button', onclick }, label);
+export const empty = (message, ...actions) => h('div', { class: 'empty' }, h('p', null, message), h('div', { class: 'actions' }, actions));
+export const tag = (text, kind = '') => h('span', { class: `tag ${kind}` }, text);
+export function table(columns, rows, none) {
+  if (!rows.length) return empty(none);
+  return h('div', { class: 'scroll' }, h('table', null,
+    h('thead', null, h('tr', null, columns.map(([label]) => h('th', { scope: 'col' }, label)))),
+    h('tbody', null, rows.map((row, i) => h('tr', { style: { '--i': Math.min(i, 14) } }, columns.map(([label, cell]) => h('td', { 'data-label': label }, cell(row))))))));
+}
+export const section = (title, ...children) => h('section', null, title && h('h2', null, title), children);
+export const select = (label, options, value, onchange) => {
+  const el = h('select', { 'aria-label': label, onchange: () => onchange(el.value) }, options.map(([v, text]) => h('option', { value: v }, text)));
+  el.value = value;
+  return el;
+};
+export const day = v => new Date(`${String(v).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+export const when = v => new Date(v).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const attempt = async run => { try { await run(); } catch (e) { toast(e.message, true); } };

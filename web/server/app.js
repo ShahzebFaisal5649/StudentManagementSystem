@@ -3,7 +3,8 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getDb } from './db.js';
 import { exampleData } from './example.js';
-import { MAX_CREDITS, MIN_AGE, PASS_MARKS, TERM, GRADES, gradeFor, gpa, standing, termOrder } from '../public/js/rules.js';
+import campus, { clashFor, missingPrerequisites, notifyStudent, checkCourseChange } from './campus.js';
+import { MAX_CREDITS, MIN_AGE, PASS_MARKS, TERM, GRADES, gradeFor, gpa, standing, termOrder, attendanceRate } from '../public/js/rules.js';
 
 const scryptAsync = promisify(scrypt);
 const COOKIE = 'registrar_session';
@@ -48,6 +49,7 @@ const int = (value, label, min, max) => {
   return n;
 };
 const id = (value, label = 'Record') => int(value, label, 1, 2147483647);
+export { fail, text, int, id, term, log, rateLimit, ownCourse, transcript, termsList, courseList, ROLES as ALL_ROLES };
 const term = value => TERM.test(value) ? value : fail(400, 'A term looks like Fall-2026, Spring-2027 or Summer-2027.');
 const password = value => {
   if (typeof value !== 'string' || value.length < 10) fail(400, 'Use a password with at least 10 characters.');
@@ -105,10 +107,14 @@ const termCredits = async (q, studentId, t) => Number((await q(
 const seatsTaken = async (q, courseId, t) => Number((await q(
   'select count(*) as n from registrar.enrollments where course_id = $1 and term = $2', [courseId, t]))[0].n);
 
-export async function enroll(q, user, studentId, courseId, t, waitlist = false) {
+export async function enroll(q, user, studentId, courseId, t, waitlist = false, override = false) {
   const { student, course } = await lockPair(q, studentId, courseId);
   const [dup] = await q('select 1 from registrar.enrollments where student_id = $1 and course_id = $2 and term = $3', [studentId, courseId, t]);
   if (dup) fail(409, `${student.full_name} is already enrolled in ${course.code} for ${t}.`);
+  const missing = override ? [] : await missingPrerequisites(q, studentId, courseId, t);
+  if (missing.length) fail(409, `${student.full_name} has not passed ${missing.join(' and ')}, required before ${course.code}.`);
+  const clash = await clashFor(q, studentId, courseId, t);
+  if (clash) fail(409, `${course.code} meets at the same time as ${clash}, which ${student.full_name} already takes in ${t}.`);
   if (await seatsTaken(q, courseId, t) >= course.capacity) {
     if (!waitlist) fail(409, `${course.code} is full for ${t}.`);
     const added = await q(
@@ -122,7 +128,8 @@ export async function enroll(q, user, studentId, courseId, t, waitlist = false) 
     fail(409, `Term limit of ${MAX_CREDITS} credit hours exceeded: ${student.full_name} has ${credits} in ${t} and ${course.code} adds ${course.credits}.`);
   await q('insert into registrar.enrollments (student_id, course_id, term) values ($1,$2,$3)', [studentId, courseId, t]);
   await q('delete from registrar.waitlist where student_id = $1 and course_id = $2 and term = $3', [studentId, courseId, t]);
-  await log(q, user, `Enrolled ${student.full_name} in ${course.code} for ${t}`);
+  await log(q, user, `Enrolled ${student.full_name} in ${course.code} for ${t}${override ? ' (prerequisite waived)' : ''}`);
+  await notifyStudent(q, studentId, `You are enrolled in ${course.code} ${course.name} for ${t}.`, '#/me');
   return { enrolled: true };
 }
 
@@ -137,6 +144,8 @@ async function promote(q, user, courseId, t) {
   for (const w of waiting) {
     if (free <= 0) break;
     if (await termCredits(q, w.student_id, t) + course.credits > MAX_CREDITS) continue;
+    if ((await missingPrerequisites(q, w.student_id, courseId, t)).length || await clashFor(q, w.student_id, courseId, t)) continue;
+    await notifyStudent(q, w.student_id, `A seat opened in ${course.code} for ${t} and you were moved off the waitlist.`, '#/me');
     await q('insert into registrar.enrollments (student_id, course_id, term) values ($1,$2,$3) on conflict do nothing', [w.student_id, courseId, t]);
     await q('delete from registrar.waitlist where id = $1', [w.id]);
     await log(q, user, `Moved ${w.full_name} from the waitlist into ${course.code} for ${t}`);
@@ -164,11 +173,19 @@ async function transcript(db, studentId) {
   const waiting = await db.query(
     `select w.id, w.term, c.code, c.name as course_name from registrar.waitlist w join registrar.courses c on c.id = w.course_id
      where w.student_id = $1 order by w.created_at`, [studentId]);
-  return { student, terms, waiting, gpa: total?.gpa ?? null, credits: total?.credits ?? 0, standing: standing(total?.gpa ?? null) };
+  const marked = await db.query(
+    `select cs.course_id, cs.term, c.code, a.status from registrar.attendance a join registrar.class_sessions cs on cs.id = a.session_id
+     join registrar.courses c on c.id = cs.course_id
+     join registrar.enrollments e on e.student_id = a.student_id and e.course_id = cs.course_id and e.term = cs.term
+     where a.student_id = $1 order by c.code, cs.held_on`, [studentId]);
+  const attendance = [...marked.reduce((m, r) => m.set(`${r.term} ${r.code}`, [...(m.get(`${r.term} ${r.code}`) || []), r]), new Map()).values()]
+    .map(list => ({ courseId: list[0].course_id, code: list[0].code, term: list[0].term, sessions: list.length,
+      absent: list.filter(r => r.status === 'absent').length, rate: attendanceRate(list.map(r => r.status)) }));
+  return { student, terms, waiting, attendance, gpa: total?.gpa ?? null, credits: total?.credits ?? 0, standing: standing(total?.gpa ?? null) };
 }
 
 async function termsList(db) {
-  const rows = await db.query('select term from registrar.enrollments union select term from registrar.waitlist');
+  const rows = await db.query('select term from registrar.enrollments union select term from registrar.waitlist union select term from registrar.meetings');
   return rows.map(r => r.term).sort((a, b) => termOrder(b) - termOrder(a));
 }
 
@@ -216,6 +233,12 @@ async function reports(db, t) {
 
 // ---- simple record types: departments, faculty, courses, students
 const RECORDS = {
+  rooms: {
+    label: 'Room',
+    list: 'select r.id, r.name, r.capacity, (select count(*) from registrar.meetings m where m.room_id = r.id)::int as meetings from registrar.rooms r order by r.name',
+    fields: b => ({ name: text(b.name, 'Room name', 40), capacity: int(b.capacity, 'Room seats', 1, 2000) }),
+    title: v => v.name,
+  },
   departments: {
     label: 'Department',
     list: 'select d.id, d.name, (select count(*) from registrar.courses c where c.department_id = d.id)::int as courses, (select count(*) from registrar.faculty f where f.department_id = d.id)::int as faculty from registrar.departments d order by d.name',
@@ -336,6 +359,11 @@ for (const [name, spec] of Object.entries(RECORDS)) {
   if (spec.list) route('GET', name, STAFF, async ({ db }) => ({ rows: await db.query(spec.list) }));
   const write = async ({ db, user, body, params }) => db.tx(async q => {
     const values = spec.fields(body);
+    if (params[0] && name === 'courses') await checkCourseChange(q, params[0], values);
+    if (params[0] && name === 'rooms') {
+      const [big] = await q('select c.code, c.capacity from registrar.meetings m join registrar.courses c on c.id = m.course_id where m.room_id = $1 order by c.capacity desc limit 1', [params[0]]);
+      if (big && big.capacity > values.capacity) fail(409, `${big.code} has ${big.capacity} seats and meets in this room.`);
+    }
     const recordId = await saveRecord(q, name, values, params[0]);
     await log(q, user, `${params[0] ? 'Updated' : 'Added'} ${spec.label.toLowerCase()} ${spec.title(values)}`);
     // More seats may let people off the waitlist.
@@ -346,6 +374,10 @@ for (const [name, spec] of Object.entries(RECORDS)) {
   route('POST', name, STAFF, write);
   route('PUT', `${name}/:id`, STAFF, write);
   route('DELETE', `${name}/:id`, STAFF, ({ db, user, params }) => db.tx(async q => {
+    if (name === 'faculty') {
+      const [account] = await q('select email from registrar.users where faculty_id = $1 and active', [params[0]]);
+      if (account) fail(409, `${account.email} signs in with this record. Switch that account off first.`);
+    }
     // Which seats a student leaves behind must be read before the cascade removes them.
     const freed = name === 'students' ? await q('select course_id, term from registrar.enrollments where student_id = $1 and marks is null', [params[0]]) : [];
     const [row] = await q(`delete from registrar.${name} where id = $1 returning *`, [params[0]]);
@@ -406,11 +438,13 @@ route('GET', 'courses/:id/roster', ['admin', 'registrar', 'instructor'], async (
   const waiting = await db.query(
     `select w.id, w.student_id, s.full_name, w.created_at from registrar.waitlist w join registrar.students s on s.id = w.student_id
      where w.course_id = $1 and w.term = $2 order by w.created_at, w.id`, [course.id, t]);
-  return { course, term: t, rows, waiting };
+  const meetings = await db.query('select m.*, r.name as room from registrar.meetings m join registrar.rooms r on r.id = m.room_id where m.course_id = $1 and m.term = $2 order by m.day, m.start_min', [course.id, t]);
+  const prerequisites = await db.query('select c.id, c.code, c.name from registrar.prerequisites p join registrar.courses c on c.id = p.requires_id where p.course_id = $1 order by c.code', [course.id]);
+  return { course, term: t, rows, waiting, meetings, prerequisites };
 });
 
 route('POST', 'enrollments', STAFF, ({ db, user, body }) =>
-  db.tx(q => enroll(q, user, id(body.studentId, 'Student'), id(body.courseId, 'Course'), term(body.term), body.waitlist === true)));
+  db.tx(q => enroll(q, user, id(body.studentId, 'Student'), id(body.courseId, 'Course'), term(body.term), body.waitlist === true, body.override === true)));
 
 route('PUT', 'enrollments/:id/marks', ['admin', 'registrar', 'instructor'], ({ db, user, body, params }) => db.tx(async q => {
   const marks = marksValue(body.marks);
@@ -418,6 +452,7 @@ route('PUT', 'enrollments/:id/marks', ['admin', 'registrar', 'instructor'], ({ d
   if (!row) fail(404, 'No matching enrolment.');
   await ownCourse(q, user, row.course_id);
   await q('update registrar.enrollments set marks = $1 where id = $2', [marks, row.id]);
+  if (marks !== null) await notifyStudent(q, row.student_id, `Marks were recorded for ${row.code} ${row.course_name}, ${row.term}.`, '#/me');
   await log(q, user, marks === null ? `Cleared marks for ${row.full_name} in ${row.code}` : `Recorded ${marks} for ${row.full_name} in ${row.code}`);
   return { marks, letter: gradeFor(marks)?.letter ?? null };
 }));
@@ -428,6 +463,7 @@ route('DELETE', 'enrollments/:id', STAFF, ({ db, user, params }) => db.tx(async 
   await lockPair(q, row.student_id, row.course_id);
   if (row.marks !== null) fail(409, 'This enrolment has marks. Clear them before dropping the course.');
   await q('delete from registrar.enrollments where id = $1', [row.id]);
+  await notifyStudent(q, row.student_id, `You were dropped from ${row.code} for ${row.term}.`, '#/me');
   await log(q, user, `Dropped ${row.full_name} from ${row.code} for ${row.term}`);
   return { ok: true, promoted: await promote(q, user, row.course_id, row.term) };
 }));
@@ -462,7 +498,7 @@ route('POST', 'accounts', ADMIN, async ({ db, user, body }) => {
     const [row] = await q(
       'insert into registrar.users (name, email, password_hash, role, student_id, faculty_id) values ($1,$2,$3,$4,$5,$6) returning id',
       [...values, ...await accountLinks(q, role, body)]);
-    await log(q, user, `Created a ${role} account for ${values[0]}`);
+    await log(q, user, `Created an account for ${values[0]} with the role ${role === 'instructor' ? 'teacher' : role}`);
     return { id: row.id };
   });
 });
@@ -496,6 +532,8 @@ route('POST', 'example-data', ADMIN, ({ db, user }) => db.tx(async q => {
   return { ok: true };
 }));
 
+campus({ route, promote, enroll });
+
 // Postgres constraint failures become messages a person can act on.
 function friendly(e) {
   if (e instanceof HttpError) return [e.status, e.message];
@@ -521,6 +559,7 @@ export async function handle({ method, path, query = {}, body = {}, token, ip = 
       if (!user) return reply(401, { error: 'Sign in to continue.' });
       if (!found.roles.includes(user.role)) return reply(403, { error: 'Your role does not allow that.' });
     }
+    if (match.slice(1).some(v => Number(v) > 2147483647)) return reply(404, { error: 'That record no longer exists.' });
     const out = await found.handler({ db, user, body, query, token, ip, setCookie, params: match.slice(1).map(Number) });
     return reply(200, out);
   } catch (e) {

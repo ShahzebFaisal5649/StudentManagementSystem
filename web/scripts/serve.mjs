@@ -8,16 +8,16 @@ import { nodeHandler } from '../server/app.js';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const { headers } = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream', '.hdr': 'application/octet-stream', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const port = Number(process.env.PORT) || 3000;
 const db = process.env.DATABASE_URL ? await getDb() : await migrate(await connectPglite(process.env.DATA_DIR || fileURLToPath(new URL('../.data', import.meta.url))));
 
 createServer(async (req, res) => {
   if (req.url.startsWith('/api/')) return nodeHandler(req, res, db);
   for (const { key, value } of headers[0].headers) res.setHeader(key, value);
-  const path = decodeURIComponent(new URL(req.url, 'http://local').pathname);
-  const file = normalize(join(root, path === '/' ? 'index.html' : path));
   try {
+    const path = decodeURIComponent(new URL(req.url, 'http://local').pathname);
+    const file = normalize(join(root, path === '/' ? 'index.html' : path));
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) throw new Error('outside');
     const data = await readFile(file);
     res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });

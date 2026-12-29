@@ -1,7 +1,7 @@
 // Postgres access. DATABASE_URL (or POSTGRES_URL) in production; an embedded PGlite for local work and tests.
 // The database may be shared with other applications, so every table lives in the "registrar" schema and every
 // statement names it: a pooled connection cannot rely on a session search_path.
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
   `create table if not exists registrar.meta (id int primary key, version int not null)`,
@@ -44,6 +44,37 @@ export const SCHEMA = [
   `create table if not exists registrar.rate_limits (key text primary key, count int not null, reset_at timestamptz not null)`,
   `create table if not exists registrar.audit_log (
      id serial primary key, at timestamptz not null default now(), actor text not null, action text not null)`,
+  `create table if not exists registrar.rooms (id serial primary key, name text not null unique, capacity int not null check (capacity > 0))`,
+  `create table if not exists registrar.meetings (
+     id serial primary key, course_id int not null references registrar.courses(id) on delete cascade,
+     term text not null, day int not null check (day between 1 and 6), start_min int not null, end_min int not null check (end_min > start_min),
+     room_id int not null references registrar.rooms(id))`,
+  `create table if not exists registrar.prerequisites (
+     course_id int not null references registrar.courses(id) on delete cascade,
+     requires_id int not null references registrar.courses(id) on delete cascade,
+     primary key (course_id, requires_id), check (course_id <> requires_id))`,
+  `create table if not exists registrar.class_sessions (
+     id serial primary key, course_id int not null references registrar.courses(id) on delete cascade,
+     term text not null, held_on date not null, unique (course_id, term, held_on))`,
+  `create table if not exists registrar.attendance (
+     session_id int not null references registrar.class_sessions(id) on delete cascade,
+     student_id int not null references registrar.students(id) on delete cascade,
+     status text not null check (status in ('present','late','absent','excused')),
+     primary key (session_id, student_id))`,
+  `create table if not exists registrar.requests (
+     id serial primary key, student_id int not null references registrar.students(id) on delete cascade,
+     course_id int not null references registrar.courses(id) on delete cascade, term text not null,
+     kind text not null check (kind in ('enrol','drop')),
+     status text not null default 'pending' check (status in ('pending','approved','declined','withdrawn')),
+     note text not null default '', reply text not null default '', created_at timestamptz not null default now(),
+     decided_at timestamptz, decided_by text)`,
+  `create unique index if not exists requests_one_pending on registrar.requests (student_id, course_id, term) where status = 'pending'`,
+  `create table if not exists registrar.notifications (
+     id serial primary key, user_id int not null references registrar.users(id) on delete cascade,
+     message text not null, link text not null default '', created_at timestamptz not null default now(), read_at timestamptz)`,
+  `create table if not exists registrar.transcripts (
+     id serial primary key, code text not null unique, student_id int not null references registrar.students(id) on delete cascade,
+     payload jsonb not null, issued_by text not null, issued_at timestamptz not null default now(), revoked_at timestamptz)`,
 ];
 
 const parsers = { 20: Number, 1700: Number, 1082: v => v };

@@ -1,0 +1,8 @@
+3D models, textures and HDRI light probes: Poly Haven (https://polyhaven.com), CC0 1.0.
+Textures were resized and recompressed for the web.
+  Models: SchoolDesk_01, SchoolChair_01, wooden_table_02, wooden_bookshelf_worn, book_encyclopedia_set_01,
+          desk_lamp_arm_01, magnifying_glass_01, mantel_clock_01, binder_notebook
+  Textures: herringbone_parquet, dark_wood
+  HDRI: reading_room (halved to 512 x 256)
+Fonts: EB Garamond and Source Sans 3, SIL Open Font License 1.1 (licence files in fonts/).
+three.js r180, MIT (vendor/three-LICENSE.txt).

@@ -26,3 +26,20 @@ export const standing = value => value === null || value === undefined ? 'Not gr
   : value >= 3.5 ? "Dean's list" : value >= 2 ? 'Good standing' : 'Academic probation';
 export const TERM = /^(Spring|Summer|Fall)-20\d\d$/;
 export const termOrder = t => Number(t.slice(-4)) * 10 + { Spring: 1, Summer: 2, Fall: 3 }[t.split('-')[0]];
+
+// Spring runs January to May, Summer June to August, Fall September to December.
+export const currentTerm = (now = new Date()) => `${now.getMonth() < 5 ? 'Spring' : now.getMonth() < 8 ? 'Summer' : 'Fall'}-${now.getFullYear()}`;
+export const previousTerm = t => {
+  const [season, year] = t.split('-');
+  return season === 'Fall' ? `Spring-${year}` : `Fall-${Number(year) - 1}`;
+};
+export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+export const overlaps = (a, b) => a.day === b.day && a.start_min < b.end_min && b.start_min < a.end_min;
+export const MIN_ATTENDANCE = 75;
+export const ATTENDANCE = ['present', 'late', 'absent', 'excused'];
+// Present and late count as attended; excused sessions are left out of the count.
+export function attendanceRate(statuses) {
+  const counted = statuses.filter(s => s !== 'excused');
+  return counted.length ? Math.round(counted.filter(s => s !== 'absent').length / counted.length * 100) : null;
+}

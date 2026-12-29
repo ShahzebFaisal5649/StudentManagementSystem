@@ -1,24 +1,46 @@
 # Registrar: Student Management System
 
-Departments, faculty, courses, students, enrolment, marks and GPA, in two forms that follow the same rules:
+Departments, faculty, courses, students, enrolment, marks and GPA, in two forms that share the core rules:
 
 - **`web/`** is a web application: a register with accounts and roles, on a small serverless API and Postgres.
 - **`sql/`** is the same model for SQL Server: tables, views, stored procedures, reports and tests.
+
+![Front page](docs/screenshots/front.jpg)
+
+Full documentation: [docs/Registrar-Documentation.pdf](docs/Registrar-Documentation.pdf)
 
 ## Rules both enforce
 
 - A course has a seat limit. A full course refuses the student or puts them on its waitlist.
 - A student takes at most 18 credit hours in a term, and cannot enrol twice in the same course and term.
 - Marks out of 100 map to letter grades through one grade scale; GPA is weighted by credit hours.
-- A graded enrolment cannot be dropped. Dropping an ungraded one gives the seat to the first waiting student who is under the credit limit.
+- A graded enrolment cannot be dropped. Dropping an ungraded one gives the seat to the first waiting student who may take it.
+
+The web application adds further rules that the SQL Server scripts do not have: prerequisites, timetable clashes, class attendance, student requests and verifiable transcripts.
 
 ## Web application
 
-- Students, courses, departments and faculty; CSV import and export; printable transcripts
+- Students, courses, departments, faculty and rooms; CSV import and export; printable transcripts
 - Waitlists, term switching, course results, department toppers, grade distribution and academic standing
-- Accounts with four roles: administrator, registrar, teacher (marks for own courses only), student (own record only)
-- Activity log, search with Ctrl K, 3D seat view with a plain fallback, a GPA calculator that needs no account
-- Passwords hashed with scrypt, server-side sessions in HttpOnly cookies, rate limits on sign-in and setup
+- Weekly timetable per term; a room, teacher or student cannot be booked twice for the same hour
+- Prerequisites with loop checking, which staff can waive for one enrolment
+- Class attendance per course, with rates, a 75% flag and CSV export
+- Students ask to join or drop courses; the registrar approves or declines with a reason
+- In-app notices for enrolments, marks, waitlist moves and answers
+- Issued transcripts carry a code that anyone can check on the site; staff can withdraw them
+- A 3D lecture room per course with one desk per seat (plain seat grid without WebGL)
+- Accounts with four roles, activity log, search with Ctrl K, a GPA calculator that needs no account
+- Passwords hashed with scrypt, server-side sessions in HttpOnly cookies, rate limits on sign-in, setup, requests and transcript checks
+
+| Role | Can |
+| --- | --- |
+| Administrator | Everything a registrar can, plus accounts and the activity log |
+| Registrar | Students, courses, rooms, class times, enrolment, requests, reports, transcripts |
+| Teacher | Rosters, marks and attendance for their own courses, their timetable |
+| Student | Own record, attendance, timetable, requests, notices and transcripts |
+
+![Lecture room](docs/screenshots/lecture-room.jpg)
+![Timetable](docs/screenshots/timetable.jpg)
 
 ### Run it locally
 
@@ -41,9 +63,21 @@ On PowerShell: `$env:ADMIN_SETUP_TOKEN = "choose-a-long-random-value"; npm start
 4. Open the site, choose **Set up this register** and enter the token. This works only while there is no administrator.
 
 All tables are created on first use in a `registrar` schema, so the database can be shared with other applications.
+An existing database from the earlier version is upgraded on the first request; only new tables are added.
 A new register is empty. The administrator can add clearly fictional example records from the overview screen.
 
 No email is sent: administrators give people their passwords themselves.
+
+### Assets
+
+3D models, textures and room lighting are from [Poly Haven](https://polyhaven.com) (CC0). Type is EB Garamond and Source Sans 3 (SIL OFL). Details in `web/public/assets/CREDITS.txt`.
+
+### Limits
+
+- Class times are weekly slots; terms have no start or end dates and there is no calendar file export.
+- Notices appear inside the app only.
+- The lecture room fills desks in register order; it is not a seating plan.
+- A transcript check shows the record as it was when issued, not later changes.
 
 ## SQL Server scripts
 
