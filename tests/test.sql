@@ -42,6 +42,25 @@ EXEC dbo.usp_EnrollStudent 3, 'T6', 'Spring-2025';
 BEGIN TRY EXEC dbo.usp_EnrollStudent 3, 'T7', 'Spring-2025'; INSERT #failures VALUES (N'credit limit'); END TRY
 BEGIN CATCH IF ERROR_NUMBER() <> 50005 INSERT #failures VALUES (ERROR_MESSAGE()); END CATCH;
 
+-- Waitlist: T1 gets one seat, student 2 waits and takes it when student 1 drops.
+EXEC dbo.usp_EnrollStudent 1, 'T1', 'Summer-2025';
+UPDATE dbo.Courses SET Capacity = 1 WHERE CourseCode = 'T1';
+EXEC dbo.usp_EnrollStudent 2, 'T1', 'Summer-2025', @Waitlist = 1;
+IF NOT EXISTS (SELECT 1 FROM dbo.Waitlist WHERE StudentID = 2) INSERT #failures VALUES (N'full course goes to waitlist');
+BEGIN TRY EXEC dbo.usp_EnrollStudent 2, 'T1', 'Summer-2025', @Waitlist = 1; INSERT #failures VALUES (N'waitlisted twice'); END TRY
+BEGIN CATCH IF ERROR_NUMBER() <> 50008 INSERT #failures VALUES (ERROR_MESSAGE()); END CATCH;
+EXEC dbo.usp_DropEnrollment 1, 'T1', 'Summer-2025';
+IF NOT EXISTS (SELECT 1 FROM dbo.vw_Results WHERE StudentID = 2 AND CourseCode = 'T1') INSERT #failures VALUES (N'waitlist promotion');
+IF EXISTS (SELECT 1 FROM dbo.Waitlist) INSERT #failures VALUES (N'waitlist cleared');
+
+BEGIN TRY EXEC dbo.usp_DropEnrollment 1, 'CS101', 'Fall-2024'; INSERT #failures VALUES (N'graded drop'); END TRY
+BEGIN CATCH IF ERROR_NUMBER() <> 50009 INSERT #failures VALUES (ERROR_MESSAGE()); END CATCH;
+BEGIN TRY EXEC dbo.usp_DropEnrollment 1, 'T1', 'Summer-2025'; INSERT #failures VALUES (N'drop without enrolment'); END TRY
+BEGIN CATCH IF ERROR_NUMBER() <> 50007 INSERT #failures VALUES (ERROR_MESSAGE()); END CATCH;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.vw_AcademicStanding WHERE StudentID = 1 AND Standing = 'Dean''s list')
+    INSERT #failures VALUES (N'academic standing');
+
 IF @@TRANCOUNT <> 0 INSERT #failures VALUES (N'a transaction was left open');
 
 IF EXISTS (SELECT 1 FROM #failures)

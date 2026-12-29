@@ -34,3 +34,11 @@ FROM dbo.Courses c
 JOIN dbo.Enrollments e ON e.CourseID = c.CourseID
 GROUP BY c.CourseCode, c.CourseName, e.Term, c.Capacity;
 GO
+
+CREATE OR ALTER VIEW dbo.vw_AcademicStanding AS
+SELECT StudentID, FullName, CreditsGraded, GPA,
+       CASE WHEN GPA >= 3.50 THEN 'Dean''s list'
+            WHEN GPA >= 2.00 THEN 'Good standing'
+            ELSE 'Academic probation' END AS Standing
+FROM dbo.vw_StudentGPA;
+GO

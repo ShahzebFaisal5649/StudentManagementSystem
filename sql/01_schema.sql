@@ -45,6 +45,16 @@ CREATE TABLE dbo.Enrollments (
 
 CREATE INDEX IX_Enrollments_Course ON dbo.Enrollments (CourseID, Term) INCLUDE (Marks);
 
+-- Students waiting for a seat, served oldest first.
+CREATE TABLE dbo.Waitlist (
+    WaitlistID int IDENTITY(1,1) CONSTRAINT PK_Waitlist PRIMARY KEY,
+    StudentID  int NOT NULL CONSTRAINT FK_Waitlist_Student REFERENCES dbo.Students ON DELETE CASCADE,
+    CourseID   int NOT NULL CONSTRAINT FK_Waitlist_Course  REFERENCES dbo.Courses  ON DELETE CASCADE,
+    Term       varchar(12) NOT NULL,
+    AddedAt    datetime2 NOT NULL CONSTRAINT DF_Waitlist_AddedAt DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT UQ_Waitlist UNIQUE (StudentID, CourseID, Term)
+);
+
 CREATE TABLE dbo.GradeScale (
     MinMarks    decimal(5,2) NOT NULL CONSTRAINT PK_GradeScale PRIMARY KEY,
     Letter      varchar(2)   NOT NULL,
