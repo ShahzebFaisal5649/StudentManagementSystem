@@ -62,6 +62,8 @@ On PowerShell: `$env:ADMIN_SETUP_TOKEN = "choose-a-long-random-value"; npm start
 3. Set `ADMIN_SETUP_TOKEN` to a random value of at least 16 characters.
 4. Open the site, choose **Set up this register** and enter the token. This works only while there is no administrator.
 
+The token lets whoever holds it create the first administrator, so keep it out of the repository, chats and screen shares. Finish step 4 soon after deploying. Once an administrator exists the token does nothing, and you can delete `ADMIN_SETUP_TOKEN` from the project settings.
+
 All tables are created on first use in a `registrar` schema, so the database can be shared with other applications.
 An existing database from the earlier version is upgraded on the first request; only new tables are added.
 A new register is empty. The administrator can add clearly fictional example records from the overview screen.
